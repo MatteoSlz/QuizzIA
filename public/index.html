@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiz Pokémon × League of Legends</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;
+  min-height:100vh;
+  padding:20px;
+  display:grid;
+  place-items:center;
+  background:linear-gradient(135deg,#0f172a,#312e81);
+  color:white;
+  font-family:Arial,sans-serif;
+}
+.card{
+  width:100%;
+  max-width:650px;
+  padding:28px;
+  background:#1e293b;
+  border-radius:20px;
+  box-shadow:0 15px 50px #0007;
+}
+h1,h2{text-align:center;color:#7dd3fc}
+input{
+  width:100%;
+  padding:15px;
+  margin:12px 0;
+  border:1px solid #475569;
+  border-radius:10px;
+  background:#0f172a;
+  color:white;
+  font-size:16px;
+}
+button{cursor:pointer;font:inherit}
+.primary{
+  width:100%;
+  padding:15px;
+  border:0;
+  border-radius:10px;
+  background:#2563eb;
+  color:white;
+  font-weight:bold;
+}
+.bar{
+  display:flex;
+  justify-content:space-between;
+  gap:10px;
+  margin-bottom:18px;
+  color:#7dd3fc;
+  font-weight:bold;
+}
+.pill{
+  padding:8px 13px;
+  border-radius:20px;
+  background:#334155;
+}
+.question{
+  margin:24px 0;
+  font-size:23px;
+  font-weight:bold;
+}
+.options{display:grid;gap:12px}
+.opt{
+  padding:16px;
+  text-align:left;
+  border:2px solid #475569;
+  border-radius:12px;
+  background:#0f172a;
+  color:white;
+}
+.opt:disabled{opacity:.85}
+.opt.selected{border-color:#38bdf8}
+.opt.correct{background:#047857;border-color:#10b981}
+.opt.wrong{background:#991b1b;border-color:#ef4444}
+.feedback{
+  margin-top:18px;
+  padding:15px;
+  background:#0f172a;
+  border-radius:10px;
+  line-height:1.5;
+}
+.hidden{display:none!important}
+.muted{text-align:center;color:#94a3b8}
+
+#podium{
+  display:flex;
+  flex-direction:column-reverse;
+  gap:9px;
+  padding:0;
+  list-style:none;
+}
+#podium li{
+  display:flex;
+  justify-content:space-between;
+  gap:10px;
+  padding:14px;
+  border-radius:10px;
+  background:#0f172a;
+  animation:appear .5s ease both;
+}
+#podium li.winner{
+  padding:20px;
+  border:2px solid #facc15;
+  background:linear-gradient(120deg,#854d0e,#ca8a04);
+  font-size:20px;
+  font-weight:bold;
+}
+@keyframes appear{
+  from{opacity:0;transform:translateY(15px)}
+  to{opacity:1;transform:translateY(0)}
+}
+</style>
+</head>
+
+<body>
+<main class="card">
+
+<section id="join">
+  <h1>Rejoindre le quiz</h1>
+  <p class="muted">Pokémon × League of Legends</p>
+  <input id="pseudo" maxlength="15" placeholder="Ton pseudo">
+  <button class="primary" onclick="joinGame()">Rejoindre</button>
+  <p id="joinError" class="muted"></p>
+</section>
+
+<section id="game" class="hidden">
+  <div class="bar">
+    <span id="playerName"></span>
+    <span class="pill" id="score">0 pts</span>
+  </div>
+
+  <div id="waiting">
+    <h2>En attente de la prochaine question...</h2>
+    <p class="muted">Prépare-toi !</p>
+  </div>
+
+  <div id="playing" class="hidden">
+    <div class="bar">
+      <span id="counter"></span>
+      <span class="pill" id="timer">30 s</span>
+    </div>
+
+    <div class="question" id="question"></div>
+    <div class="options" id="options"></div>
+    <div id="feedback" class="feedback hidden"></div>
+  </div>
+
+  <div id="finished" class="hidden">
+    <h2>🏆 Classement final</h2>
+    <p id="rankingMessage" class="muted">
+      Révélation du classement...
+    </p>
+    <ul id="podium"></ul>
+  </div>
+</section>
+
+</main>
+
+<script>
+const letters=["A","B","C","D"];
+
+let player="";
+let myChoice=null;
+let lastQuestion=0;
+let finalStarted=false;
+let finalGroups=[];
+let finalGroupIndex=0;
+let finalTimer=null;
+let finalPlayers=[];
+
+async function api(url){
+  const response=await fetch(url);
+  let data={};
+
+  try{data=await response.json()}catch(e){}
+
+  if(!response.ok){
+    throw new Error(data.error||"Erreur serveur");
+  }
+
+  return data;
+}
+
+async function joinGame(){
+  const name=document.getElementById("pseudo").value.trim();
+  if(!name)return;
+
+  try{
+    const data=await api("/api/join?name="+encodeURIComponent(name));
+
+    player=data.name;
+    document.getElementById("playerName").textContent=player;
+    document.getElementById("join").classList.add("hidden");
+    document.getElementById("game").classList.remove("hidden");
+
+    poll();
+  }catch(error){
+    document.getElementById("joinError").textContent=error.message;
+  }
+}
+
+async function answer(index){
+  if(myChoice!==null)return;
+
+  myChoice=index;
+  renderOptions();
+
+  try{
+    await api(
+      "/api/answer?name="+encodeURIComponent(player)+"&choice="+index
+    );
+    poll();
+  }catch(error){
+    document.getElementById("feedback").textContent=error.message;
+  }
+}
+
+function renderOptions(state){
+  document.querySelectorAll(".opt").forEach((button,index)=>{
+    button.disabled=myChoice!==null || (state && state.phase!=="question");
+
+    button.classList.toggle("selected",index===myChoice);
+
+    button.classList.toggle(
+      "correct",
+      !!state &&
+      (state.phase==="reveal"||state.phase==="finished") &&
+      index===state.correctIndex
+    );
+
+    button.classList.toggle(
+      "wrong",
+      !!state &&
+      (state.phase==="reveal"||state.phase==="finished") &&
+      index===myChoice &&
+      index!==state.correctIndex
+    );
+  });
+}
+
+function resetFinalReveal(){
+  if(finalTimer){
+    clearInterval(finalTimer);
+    finalTimer=null;
+  }
+
+  finalStarted=false;
+  finalGroups=[];
+  finalGroupIndex=0;
+  finalPlayers=[];
+
+  document.getElementById("podium").replaceChildren();
+}
+
+function revealNextFinalGroup(){
+  if(finalGroupIndex<0){
+    if(finalTimer){
+      clearInterval(finalTimer);
+      finalTimer=null;
+    }
+
+    document.getElementById("rankingMessage").textContent=
+      "Classement final affiché !";
+
+    return;
+  }
+
+  const group=finalGroups[finalGroupIndex];
+
+  group.players.forEach(p=>{
+    const li=document.createElement("li");
+
+    if(group.rank===1){
+      li.classList.add("winner");
+      li.textContent=`🏆 #${group.rank} ${p.name} — ${p.score} pts`;
+    }else{
+      li.textContent=`#${group.rank} ${p.name} — ${p.score} pts`;
+    }
+
+    document.getElementById("podium").append(li);
+  });
+
+  finalGroupIndex--;
+}
+
+function startFinalReveal(players){
+  if(finalStarted)return;
+
+  finalStarted=true;
+  finalPlayers=players;
+  finalGroups=[];
+
+  players.forEach((p,index)=>{
+    const previous=finalGroups[finalGroups.length-1];
+
+    if(previous && previous.score===p.score){
+      previous.players.push(p);
+    }else{
+      finalGroups.push({
+        score:p.score,
+        rank:index+1,
+        players:[p]
+      });
+    }
+  });
+
+  finalGroupIndex=finalGroups.length-1;
+
+  document.getElementById("rankingMessage").textContent=
+    "Révélation du classement en cours...";
+
+  revealNextFinalGroup();
+
+  if(finalGroupIndex>=0){
+    finalTimer=setInterval(revealNextFinalGroup,1800);
+  }
+}
+
+async function poll(){
+  if(!player)return;
+
+  try{
+    const state=await api("/api/state");
+    const players=state.players||[];
+
+    const me=players.find(
+      p=>p.name.toLowerCase()===player.toLowerCase()
+    );
+
+    if(me){
+      document.getElementById("score").textContent=me.score+" pts";
+      if(me.choice!==null)myChoice=me.choice;
+    }
+
+    const waiting=document.getElementById("waiting");
+    const playing=document.getElementById("playing");
+    const finished=document.getElementById("finished");
+
+    waiting.classList.toggle("hidden",state.phase!=="waiting");
+
+    playing.classList.toggle(
+      "hidden",
+      state.phase!=="question"&&state.phase!=="reveal"
+    );
+
+    finished.classList.toggle("hidden",state.phase!=="finished");
+
+    if(state.phase!=="finished"&&finalStarted){
+      resetFinalReveal();
+    }
+
+    if(state.phase==="waiting"){
+      myChoice=null;
+    }
+
+    if(state.phase==="question"||state.phase==="reveal"){
+      document.getElementById("counter").textContent=
+        `Question ${state.questionIdx} / ${state.total}`;
+
+      document.getElementById("timer").textContent=
+        state.phase==="question"
+          ?state.timeLeft+" s"
+          :"Correction";
+
+      document.getElementById("question").textContent=state.question;
+
+      if(lastQuestion!==state.questionIdx){
+        lastQuestion=state.questionIdx;
+        myChoice=me?.choice??null;
+
+        const box=document.getElementById("options");
+        box.replaceChildren();
+
+        (state.options||[]).forEach((option,index)=>{
+          const button=document.createElement("button");
+          button.className="opt";
+          button.textContent=letters[index]+". "+option;
+          button.onclick=()=>answer(index);
+          box.append(button);
+        });
+      }
+
+      renderOptions(state);
+
+      const feedback=document.getElementById("feedback");
+      feedback.classList.toggle("hidden",state.phase!=="reveal");
+
+      if(state.phase==="reveal"){
+        feedback.textContent=
+          (me?.lastCorrect
+            ?`Bonne réponse ! +${me.lastPoints} points. `
+            :"Pas de point cette fois. ")+
+          state.explanation;
+      }
+    }
+
+    if(state.phase==="finished"){
+      startFinalReveal(players);
+    }
+
+  }catch(error){
+    console.error("Erreur de connexion :",error);
+  }
+}
+
+setInterval(poll,500);
+</script>
+</body>
+</html>

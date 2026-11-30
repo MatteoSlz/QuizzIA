@@ -1,0 +1,13 @@
+=== KAHOOT GO - GUIDE DE DÉMARRAGE ===
+
+1. Place tes deux fichiers audio 'Validation.mp3' et 'Faux.mp3' dans le dossier 'public/'.
+2. Ouvre un terminal dans le dossier 'kahoot_go' et lance :
+   go run main.go
+3. Ouvre ton panneau Admin sur : http://localhost:8080/admin.html
+4. Partage le lien affiché dans le terminal (ex: http://192.168.1.XX:8080) à tes amis sur le même Wi-Fi.
+
+NOUVEAUTÉS INCLUSES :
+- Mélange aléatoire des 4 couleurs/réponses à chaque question.
+- Chronomètre de 30 secondes synchronisé.
+- Révélation de la bonne réponse et déclenchement des sons uniquement à la fin du chrono.
+- Détection filtrée des vraies adresses IP locales (ignore 169.254.x.x et cartes virtuelles).

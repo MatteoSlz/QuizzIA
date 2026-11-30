@@ -1,0 +1,3 @@
+Cette version fonctionne avec Node.js + Express via server.js.
+main.go, go.mod et qcm_go.html ne sont pas nécessaires au fonctionnement de cette version.
+Les sons Faux.mp3 et Validation.mp3 sont facultatifs et doivent être ajoutés par toi.
